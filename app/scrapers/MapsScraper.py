@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # from app.database.supabase import save_businesses
 
 from selenium import webdriver
+from selenium.webdriver.chrome.options import Options  # <-- Added this import
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -31,8 +32,15 @@ RAW_FILE = Path("data/raw/maps.csv")
 OUTPUT_FILE = Path("data/output/maps_businesses.csv")
 
 def init_driver():
-    """Initializes and returns the Selenium WebDriver and Wait objects."""
-    driver = webdriver.Chrome()
+    """Initializes and returns the Selenium WebDriver and Wait objects in Headless mode."""
+    chrome_options = Options()
+    chrome_options.add_argument("--headless=new")  # Modern headless mode
+    chrome_options.add_argument("--disable-gpu")   # Applicable for windows os only
+    chrome_options.add_argument("--no-sandbox")    # Bypass OS security model (fixes crashes in docker/linux)
+    chrome_options.add_argument("--disable-dev-shm-usage") # Overcome limited resource problems
+    chrome_options.add_argument("--window-size=1920,1080") # Set window size (crucial for Maps rendering & scrolling)
+    
+    driver = webdriver.Chrome(options=chrome_options)
     wait = WebDriverWait(driver, 15)
     return driver, wait
 
@@ -300,5 +308,3 @@ def mapsscraper_main(queries):
 
     except Exception as e:
         print(f"ERROR in mapsscraper_main: {e}")
-
-
