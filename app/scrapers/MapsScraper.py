@@ -3,10 +3,10 @@ import re
 import csv
 import os
 from pathlib import Path
-from app.database.supabase import save_businesses  # Ensure this works
+from app.database.supabase import save_businesses  
 
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
+from pyvirtualdisplay import Display
+import undetected_chromedriver as uc
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -24,7 +24,6 @@ from app.controller.selectors.maps import (
 
 REVIEW_THRESHOLD = 15
 
-# FIX 1: Tie OUTPUT_DIR directly to BASE_DIR so it doesn't default to the terminal's active directory
 BASE_DIR = Path(__file__).resolve().parent.parent.parent 
 OUTPUT_DIR = BASE_DIR / "data" / "output"
 OUTPUT_FILE = OUTPUT_DIR / "maps_businesses.csv"
@@ -44,17 +43,25 @@ POSSIBLE_CATEGORIES = [
 ]
 
 def init_driver():
-    """Initializes and returns the Selenium WebDriver and Wait objects."""
-    chrome_options = Options()
-    # FIX 2: Disabled headless mode temporarily so you can see if Google is blocking with a consent screen/captcha
-    # chrome_options.add_argument("--headless=new") 
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--window-size=1920,1080")
+    """Initializes and returns the Selenium WebDriver using undetected-chromedriver for Linux VM."""
+    options = uc.ChromeOptions()
     
-    driver = webdriver.Chrome(options=chrome_options)
+    # Do NOT use headless mode. The virtual display handles hiding the browser.
+    options.add_argument("--disable-gpu")
+    options.add_argument("--no-sandbox")
+    options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--window-size=1920,1080")
+    
+    # 1. Provide the exact path to Google Chrome on Ubuntu
+    CHROME_PATH = "/usr/bin/google-chrome"
+    
+    # 2. Initialize undetected_chromedriver with the path
+    driver = uc.Chrome(
+        options=options,
+        browser_executable_path=CHROME_PATH
+    )
     wait = WebDriverWait(driver, 15)
+    
     return driver, wait
 
 def extract_basic_info(business_element):
@@ -85,7 +92,6 @@ def extract_basic_info(business_element):
     except Exception:
         pass
 
-    # FIX 3: Added debug print to verify if reviews are being parsed correctly before the threshold filter
     print(f"[DEBUG] Extracted: '{name}' | Reviews found: {reviews}")
 
     return {
@@ -223,12 +229,9 @@ def scrape_worker(row):
         driver.quit()
 
 def append_to_csv(data_dict, filepath):
-    """Appends a single dictionary to the CSV in real-time. Creates headers if file doesn't exist."""
+    """Appends a single dictionary to the CSV in real-time."""
     print(f"[VERBOSE] Attempting to save to CSV: {filepath}")
-    
-    # Ensure directory exists
     filepath.parent.mkdir(parents=True, exist_ok=True)
-    
     file_exists = os.path.isfile(filepath)
 
     with open(filepath, mode="a", newline="", encoding="utf-8") as f:
@@ -240,13 +243,18 @@ def append_to_csv(data_dict, filepath):
     print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
 
 def mapsscraper_main(queries):
-    """Main execution orchestrator - NO THREADING, STRICTLY SEQUENTIAL."""
+    """Main execution orchestrator - Uses a Virtual Display to fake a monitor."""
+    
+    # 1. Start the virtual display before running any Chrome instances
+    display = Display(visible=0, size=(1920, 1080))
+    display.start()
+    
     start_time = time.perf_counter()
     all_collected_businesses = {}
     
     try:
         print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
-        # Phase 1: Collect Basic Info (Sequential)
+        
         for query in queries:
             query_results = search_worker(query)
             all_collected_businesses.update(query_results)
@@ -254,7 +262,6 @@ def mapsscraper_main(queries):
 
         print(f"\n[VERBOSE] Phase 1 completed. Total unique businesses found: {len(all_collected_businesses)}")
 
-        # Filter businesses in memory
         filtered_rows = [
             info for url, info in all_collected_businesses.items() 
             if info.get("reviews") and info["reviews"] > REVIEW_THRESHOLD
@@ -262,7 +269,6 @@ def mapsscraper_main(queries):
         
         print(f"[VERBOSE] Businesses passing the > {REVIEW_THRESHOLD} reviews threshold: {len(filtered_rows)}")
 
-        # Phase 2: Scrape Deep Details & Save (Sequential)
         if filtered_rows:
             print(f"\n[VERBOSE] Starting Phase 2: Detailed Scraping and Saving...")
             
@@ -271,24 +277,18 @@ def mapsscraper_main(queries):
                 
                 details = scrape_worker(row)
                 
-                # Only save if there wasn't a critical scraping error
                 if "error" not in details:
-                    print(f"[VERBOSE] Successfully scraped details for {details['name']}. Data dict: {details}")
-                    
-                    # 1. Save to CSV
+                    print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
                     try:
                         append_to_csv(details, OUTPUT_FILE)
                     except Exception as csv_err:
                         print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                     
-                    # 2. Try saving to DB
-                    print(f"[VERBOSE] Attempting to save to Supabase Database...")
                     try:
                         save_businesses([details])
                         print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
                     except Exception as db_err:
                         print(f"❌ [VERBOSE] DB SAVE FAILED for {details['name']}: {db_err}")
-                        
                 else:
                     print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
         else:
@@ -296,7 +296,9 @@ def mapsscraper_main(queries):
 
         elapsed = time.perf_counter() - start_time
         print(f"\n{'='*60}\n[VERBOSE] Total execution time: {elapsed:.2f} seconds")
-        print(f"[VERBOSE] Check your CSV output at absolute path: {OUTPUT_FILE}\n{'='*60}")
 
     except Exception as e:
         print(f"❌ [VERBOSE] CRITICAL ERROR in mapsscraper_main: {e}")
+    finally:
+        # 2. Safely close the virtual display no matter what happens
+        display.stop()
