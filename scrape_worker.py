@@ -1,152 +1,90 @@
+import csv
 import time
-import re
-import math
-from datetime import datetime
+import os
 from pathlib import Path
-import pandas as pd
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from pyvirtualdisplay import Display
 
-from app.scrapers.MapsScraper import scrape_worker
+from app.database.supabase import save_businesses
 
-def clean_and_enrich_data(df):
-    """
-    Improves data functionality by cleaning existing columns and generating new ones.
-    """
-    if df.empty:
-        return df
+# Import your existing scraping and saving functions from your main file
+# (Adjust 'app.scrapers.MapsScraper' to match your actual file structure)
+from app.scrapers.MapsScraper import scrape_worker, append_to_csv
 
-    print("Cleaning and enriching data...")
+BASE_DIR = Path(__file__).resolve().parent.parent.parent 
+# The CSV containing the results from Phase 1
+INPUT_FILE = BASE_DIR / "data" / "output" / "maps_businesses_basic.csv" 
+# The final CSV where detailed data will be written
+OUTPUT_FILE = BASE_DIR / "data" / "output" / "maps_businesses_detailed.csv" 
 
-    # 1. Add Scrape Timestamp
-    df["scraped_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    # 2. Clean Phone Numbers (Keep only digits and '+')
-    def clean_phone(phone):
-        if pd.isna(phone) or phone == "Not available":
-            return None
-        return re.sub(r'[^\d+]', '', str(phone))
-    
-    df["phone_clean"] = df["phone"].apply(clean_phone)
-
-    # 3. Clean Website URLs (Ensure http prefix, remove trailing slashes)
-    def clean_website(url):
-        if pd.isna(url) or url == "Not available":
-            return None
-        url = str(url).strip()
-        if not url.startswith('http'):
-            url = 'https://' + url
-        return url.rstrip('/')
-    
-    df["website_clean"] = df["website"].apply(clean_website)
-
-    # 4. Extract Postal Code / PIN Code from Address (assumes 5 or 6 digit codes)
-    def extract_zip(address):
-        if pd.isna(address) or address == "Not available":
-            return None
-        # Looks for 5-6 consecutive digits at the end of string or separated by spaces
-        match = re.search(r'\b(\d{5,6})\b', str(address))
-        return match.group(1) if match else None
-
-    df["postal_code"] = df["address"].apply(extract_zip)
-
-    # 5. Extract City/State context (Very basic heuristic based on comma separation)
-    def extract_city(address):
-        if pd.isna(address) or address == "Not available":
-            return None
-        parts = [p.strip() for p in str(address).split(',')]
-        # Usually the city is the second to last or third to last item in Maps addresses
-        if len(parts) >= 3:
-            # Strip zip codes from the state/city part
-            return re.sub(r'\d+', '', parts[-2]).strip()
-        return None
-
-    df["inferred_city"] = df["address"].apply(extract_city)
-
-    # 6. Generate a 'Lead Score' to rank the best prospects
-    # Formula: Rating * log(Reviews) -> rewards high rating but accounts for review volume
-    df["rating"] = pd.to_numeric(df["rating"], errors="coerce").fillna(0)
-    df["reviews"] = pd.to_numeric(df["reviews"], errors="coerce").fillna(0)
-    
-    df["lead_score"] = df.apply(
-        lambda row: round(row["rating"] * math.log1p(row["reviews"]), 2) if row["reviews"] > 0 else 0, 
-        axis=1
-    )
-
-    # 7. Reorder columns for better readability
-    cols = [
-        "name", "lead_score", "rating", "reviews", "category", 
-        "phone", "phone_clean", "website_clean", "address", 
-        "inferred_city", "postal_code", "source_url", "scraped_at"
-    ]
-    # Include any original columns that might have been missed
-    for c in df.columns:
-        if c not in cols:
-            cols.append(c)
-
-    return df[cols]
-
-
-def test_scrape_from_csv(input_csv, output_csv, test_limit=None):
-    """
-    Reads basic business data from a CSV, runs the scrape_worker 
-    to fetch detailed information, enriches the data, and saves to a new CSV.
-    """
-    print(f"Reading input data from: {input_csv}")
-    
-    if not Path(input_csv).exists():
-        print(f"File not found: {input_csv}")
+def run_detailed_scraper(input_csv, output_csv):
+    """Reads basic business data from a CSV, scrapes details, and saves to DB/CSV."""
+    if not input_csv.exists():
+        print(f"❌ [VERBOSE] Input file not found at: {input_csv}")
         return
 
-    df = pd.read_csv(input_csv)
-    
-    # Apply limit if specified (None means scrape everything)
-    if test_limit and len(df) > test_limit:
-        print(f"Limiting scrape to the first {test_limit} rows...")
-        df = df.head(test_limit)
-    else:
-        print(f"Scraping ALL {len(df)} rows found in the CSV...")
-
-    rows = df.to_dict("records")
-    detailed_results = []
-    
-    print(f"Starting detailed scrape for {len(rows)} businesses...")
-    
-    # Use ThreadPoolExecutor to run workers concurrently
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        futures = {executor.submit(scrape_worker, row): row for row in rows}
-
-        for index, future in enumerate(as_completed(futures), start=1):
-            row = futures[future]
+    # 1. Read businesses from the input CSV
+    rows_to_process = []
+    with open(input_csv, mode="r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            # Convert string numbers back to int/float for the scraper logic
             try:
-                details = future.result()
-                detailed_results.append(details)
-                print(f"[{index}/{len(rows)}] Successfully scraped: {details['name']} - Phone: {details.get('phone', 'N/A')}")
-            except Exception as e:
-                print(f"[{index}/{len(rows)}] ERROR processing {row.get('name', 'Unknown')}: {e}")
+                row["reviews"] = int(row.get("reviews", 0))
+            except ValueError:
+                row["reviews"] = 0
+                
+            try:
+                row["rating"] = float(row.get("rating", 0.0))
+            except ValueError:
+                row["rating"] = None
+                
+            rows_to_process.append(row)
 
-    # Convert to DataFrame
-    final_df = pd.DataFrame(detailed_results)
-    
-    # Apply enrichment and feature generation
-    final_df = clean_and_enrich_data(final_df)
-    
-    # Sort by Lead Score to put the best prospects at the top
-    if "lead_score" in final_df.columns:
-        final_df = final_df.sort_values(by="lead_score", ascending=False)
+    if not rows_to_process:
+        print("[VERBOSE] No rows found in the input CSV.")
+        return
 
-    # Create output directory if it doesn't exist
-    Path(output_csv).parent.mkdir(parents=True, exist_ok=True)
-    
-    final_df.to_csv(output_csv, index=False)
-    print("\n" + "="*60)
-    print(f"SCRAPE COMPLETE. Extracted {len(final_df)} businesses.")
-    print(f"Results with new columns saved to: {output_csv}")
+    print(f"[VERBOSE] Loaded {len(rows_to_process)} businesses for detailed scraping.")
 
+    # 2. Start Virtual Display for VM compatibility
+    display = Display(visible=0, size=(1920, 1080))
+    display.start()
+    
+    start_time = time.perf_counter()
+
+    try:
+        # 3. Iterate and run the Phase 2 logic
+        for index, row in enumerate(rows_to_process, start=1):
+            print(f"\n[VERBOSE] --- Processing Business {index} of {len(rows_to_process)}: {row.get('name', 'Unknown')} ---")
+            
+            # Scrape deep details using the function from your main file
+            details = scrape_worker(row)
+            
+            if "error" not in details:
+                print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
+                
+                # Save to CSV
+                try:
+                    append_to_csv(details, output_csv)
+                except Exception as csv_err:
+                    print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
+                
+                # Save to Supabase DB
+                try:
+                    save_businesses([details])
+                    print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
+                except Exception as db_err:
+                    print(f"❌ [VERBOSE] DB SAVE FAILED for {details['name']}: {db_err}")
+            else:
+                print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
+
+    except Exception as e:
+        print(f"❌ [VERBOSE] CRITICAL ERROR in detailed scraper: {e}")
+    finally:
+        # 4. Cleanup
+        display.stop()
+        elapsed = time.perf_counter() - start_time
+        print(f"\n{'='*60}\n[VERBOSE] Total execution time: {elapsed:.2f} seconds\n{'='*60}")
 
 if __name__ == "__main__":
-    # Define your test paths
-    TEST_INPUT_CSV = "data/raw/maps.csv"
-    TEST_OUTPUT_CSV = "data/output/detailed_enriched_results.csv"
-    
-    # test_limit=None ensures it runs through the ENTIRE dataset
-    test_scrape_from_csv(TEST_INPUT_CSV, TEST_OUTPUT_CSV, test_limit=None)
+    run_detailed_scraper(INPUT_FILE, OUTPUT_FILE)
