@@ -149,4 +149,4 @@ if __name__ == "__main__":
     TEST_OUTPUT_CSV = "data/output/detailed_enriched_results.csv"
     
     # test_limit=None ensures it runs through the ENTIRE dataset
-    test_scrape_from_csv(TEST_INPUT_CSV, TEST_OUTPUT_CSV, test_limit=15)
+    test_scrape_from_csv(TEST_INPUT_CSV, TEST_OUTPUT_CSV, test_limit=None)

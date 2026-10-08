@@ -1,12 +1,12 @@
 import time
 import re
+import csv
+import os
 from pathlib import Path
-import pandas as pd
-from concurrent.futures import ThreadPoolExecutor, as_completed
-# from app.database.supabase import save_businesses
+from app.database.supabase import save_businesses  # Ensure this works
 
 from selenium import webdriver
-from selenium.webdriver.chrome.options import Options  # <-- Added this import
+from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -23,22 +23,35 @@ from app.controller.selectors.maps import (
 )
 
 REVIEW_THRESHOLD = 15
+
+# FIX 1: Tie OUTPUT_DIR directly to BASE_DIR so it doesn't default to the terminal's active directory
+BASE_DIR = Path(__file__).resolve().parent.parent.parent 
+OUTPUT_DIR = BASE_DIR / "data" / "output"
+OUTPUT_FILE = OUTPUT_DIR / "maps_businesses.csv"
+
 POSSIBLE_CATEGORIES = [
-    "Waterproofing service", "Waterproofing contractor",
-    "Construction company", "Roofing contractor",
-    "General contractor", "Contractor"
+    "aluminium wire mesh",
+    "aluminum wire mesh",
+    "wire mesh manufacturer",
+    "wire mesh supplier",
+    "mesh manufacturer",
+    "metal mesh",
+    "wire weaving",
+    "industrial mesh",
+    "wire drawing",
+    "metal supplier",
+    "manufacturer"
 ]
-RAW_FILE = Path("data/raw/maps.csv")
-OUTPUT_FILE = Path("data/output/maps_businesses.csv")
 
 def init_driver():
-    """Initializes and returns the Selenium WebDriver and Wait objects in Headless mode."""
+    """Initializes and returns the Selenium WebDriver and Wait objects."""
     chrome_options = Options()
-    chrome_options.add_argument("--headless=new")  # Modern headless mode
-    chrome_options.add_argument("--disable-gpu")   # Applicable for windows os only
-    chrome_options.add_argument("--no-sandbox")    # Bypass OS security model (fixes crashes in docker/linux)
-    chrome_options.add_argument("--disable-dev-shm-usage") # Overcome limited resource problems
-    chrome_options.add_argument("--window-size=1920,1080") # Set window size (crucial for Maps rendering & scrolling)
+    # FIX 2: Disabled headless mode temporarily so you can see if Google is blocking with a consent screen/captcha
+    # chrome_options.add_argument("--headless=new") 
+    chrome_options.add_argument("--disable-gpu")
+    chrome_options.add_argument("--no-sandbox")
+    chrome_options.add_argument("--disable-dev-shm-usage")
+    chrome_options.add_argument("--window-size=1920,1080")
     
     driver = webdriver.Chrome(options=chrome_options)
     wait = WebDriverWait(driver, 15)
@@ -56,7 +69,6 @@ def extract_basic_info(business_element):
     try:
         card = business_element.find_element(By.XPATH, "./ancestor::div[@role='article'][1]")
         
-        # Extract Rating
         rating_elements = card.find_elements(*RATING_SELECTOR)
         if rating_elements:
             try:
@@ -64,7 +76,6 @@ def extract_basic_info(business_element):
             except ValueError:
                 pass
         
-        # Extract Reviews
         review_elements = card.find_elements(*REVIEW_SELECTOR)
         if review_elements:
             match = re.search(r"\d[\d,]*", review_elements[0].text.strip())
@@ -72,7 +83,10 @@ def extract_basic_info(business_element):
                 reviews = int(match.group().replace(",", ""))
                 
     except Exception:
-        pass # If we fail to get rating/reviews, we still return name and url
+        pass
+
+    # FIX 3: Added debug print to verify if reviews are being parsed correctly before the threshold filter
+    print(f"[DEBUG] Extracted: '{name}' | Reviews found: {reviews}")
 
     return {
         "name": name,
@@ -83,7 +97,7 @@ def extract_basic_info(business_element):
 
 def collect_initial_businesses(driver, wait, query):
     """Searches for a query, scrolls the results panel, and returns a dict of basic business data."""
-    print(f"\n{'='*60}\nSEARCHING: {query}\n{'='*60}")
+    print(f"[VERBOSE] Opening Google Maps for query: '{query}'")
     driver.get("https://www.google.com/maps")
     
     search_box = wait.until(EC.presence_of_element_located(SEARCH_BOX_SELECTOR))
@@ -91,6 +105,7 @@ def collect_initial_businesses(driver, wait, query):
     search_box.send_keys(query + "\n")
     time.sleep(4)
     
+    print(f"[VERBOSE] Waiting for results panel...")
     results_panel = wait.until(EC.presence_of_element_located(RESULTS_PANEL_SELECTOR))
     
     businesses_dict = {}
@@ -101,7 +116,6 @@ def collect_initial_businesses(driver, wait, query):
         elements = driver.find_elements(*BUSINESS_SELECTOR)
         
         for el in elements:
-
             url = el.get_attribute("href")
             if not url or url in businesses_dict:
                 continue
@@ -110,7 +124,7 @@ def collect_initial_businesses(driver, wait, query):
                 businesses_dict[url] = info
                 
         current_total = len(businesses_dict)
-        print(f"Scroll {scroll_number + 1}: {len(elements)} visible | {current_total} unique collected")
+        print(f"[VERBOSE] Scroll {scroll_number + 1}: {len(elements)} visible | {current_total} unique collected")
         
         if current_total == previous_total:
             no_new_results_count += 1
@@ -120,12 +134,11 @@ def collect_initial_businesses(driver, wait, query):
         previous_total = current_total
 
         if no_new_results_count >= 4:
-            print("No new businesses found. Stopping this search.")
+            print("[VERBOSE] No new businesses found. Stopping this search.")
             break
             
         old_count = len(elements)
-
-        driver.execute_script("arguments[0].scrollTop = arguments[0].scrollHeight;",results_panel)
+        driver.execute_script("arguments[0].scrollTop = arguments[0].scrollHeight;", results_panel)
 
         try:
             WebDriverWait(driver, 5).until(lambda d: len(d.find_elements(*BUSINESS_SELECTOR)) > old_count)
@@ -136,20 +149,20 @@ def collect_initial_businesses(driver, wait, query):
 
 def search_worker(query):
     """Runs one Google Maps search using its own Chrome driver."""
+    print(f"\n{'='*60}\n[VERBOSE] STARTING SEARCH WORKER FOR: {query}\n{'='*60}")
     driver, wait = init_driver()
-
     try:
         return collect_initial_businesses(driver, wait, query)
-
     except Exception as e:
-        print(f"ERROR searching '{query}': {e}")
+        print(f"❌ [VERBOSE] ERROR searching '{query}': {e}")
         return {}
-
     finally:
         driver.quit()
+        print(f"[VERBOSE] Closed browser for search worker: {query}")
 
 def scrape_detailed_info(driver, basic_data):
-    """Navigates to a specific business URL and extracts deep details (address, phone, website)."""
+    """Navigates to a specific business URL and extracts deep details."""
+    print(f"[VERBOSE] Extracting details from: {basic_data['url']}")
     driver.get(basic_data["url"])
     time.sleep(2.5)
     
@@ -190,11 +203,10 @@ def scrape_detailed_info(driver, basic_data):
 def scrape_worker(row):
     """Scrapes one business using its own Chrome driver."""
     driver, wait = init_driver()
-
     try:
         return scrape_detailed_info(driver, row)
-
     except Exception as e:
+        print(f"❌ [VERBOSE] ERROR scraping detailed info for '{row['name']}': {e}")
         return {
             "name": row["name"],
             "rating": row["rating"],
@@ -207,104 +219,84 @@ def scrape_worker(row):
             "source_url": row["url"],
             "error": str(e)
         }
-
     finally:
         driver.quit()
 
+def append_to_csv(data_dict, filepath):
+    """Appends a single dictionary to the CSV in real-time. Creates headers if file doesn't exist."""
+    print(f"[VERBOSE] Attempting to save to CSV: {filepath}")
+    
+    # Ensure directory exists
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    
+    file_exists = os.path.isfile(filepath)
+
+    with open(filepath, mode="a", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=data_dict.keys())
+        if not file_exists:
+            print("[VERBOSE] CSV file does not exist, writing headers...")
+            writer.writeheader()
+        writer.writerow(data_dict)
+    print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
+
 def mapsscraper_main(queries):
-    """Main execution orchestrator."""
+    """Main execution orchestrator - NO THREADING, STRICTLY SEQUENTIAL."""
     start_time = time.perf_counter()
     all_collected_businesses = {}
-    search_start = time.perf_counter()
-
+    
     try:
-        QUERY_WORKERS = 3
+        print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
+        # Phase 1: Collect Basic Info (Sequential)
+        for query in queries:
+            query_results = search_worker(query)
+            all_collected_businesses.update(query_results)
+            print(f"[VERBOSE] Finished query: '{query}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
 
-        with ThreadPoolExecutor(max_workers=QUERY_WORKERS) as executor:
-            futures = {
-                executor.submit(search_worker, query): query
-                for query in queries
-            }
+        print(f"\n[VERBOSE] Phase 1 completed. Total unique businesses found: {len(all_collected_businesses)}")
 
-            for future in as_completed(futures):
-                query = futures[future]
+        # Filter businesses in memory
+        filtered_rows = [
+            info for url, info in all_collected_businesses.items() 
+            if info.get("reviews") and info["reviews"] > REVIEW_THRESHOLD
+        ]
+        
+        print(f"[VERBOSE] Businesses passing the > {REVIEW_THRESHOLD} reviews threshold: {len(filtered_rows)}")
 
-                try:
-                    query_results = future.result()
-                    all_collected_businesses.update(query_results)
-
-                    print(
-                        f"Finished query: {query} | "
-                        f"Found: {len(query_results)}"
-                    )
-
-                except Exception as e:
-                    print(f"ERROR processing query '{query}': {e}")
-
-        search_time = time.perf_counter() - search_start
-        print(f"\nPhase 1 - Search completed in {search_time:.2f} seconds")
-
-        df = pd.DataFrame(all_collected_businesses.values())
-        if not df.empty:
-            df.to_csv(RAW_FILE, index=False)
-            print(f"\nSaved {len(df)} total businesses to {RAW_FILE}")
-        else:
-            print(f"\nNo businesses found for queries: {queries}")
-
-        # 2. Filter businesses
-        filtered_df = df[df["reviews"] > REVIEW_THRESHOLD].copy()
-        print(f"Businesses with > {REVIEW_THRESHOLD} reviews: {len(filtered_df)}")
-
-        # 3. Phase Two: Scrape deep details for filtered businesses
-        detailed_results = []
-        rows = filtered_df.to_dict("records")
-
-        MAX_WORKERS = 3
-
-        if rows:
-            with ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-                futures = {
-                    executor.submit(scrape_worker, row): row
-                    for row in rows
-                }
-
-                for index, future in enumerate(as_completed(futures), start=1):
-                    row = futures[future]
-
+        # Phase 2: Scrape Deep Details & Save (Sequential)
+        if filtered_rows:
+            print(f"\n[VERBOSE] Starting Phase 2: Detailed Scraping and Saving...")
+            
+            for index, row in enumerate(filtered_rows, start=1):
+                print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)}: {row['name']} ---")
+                
+                details = scrape_worker(row)
+                
+                # Only save if there wasn't a critical scraping error
+                if "error" not in details:
+                    print(f"[VERBOSE] Successfully scraped details for {details['name']}. Data dict: {details}")
+                    
+                    # 1. Save to CSV
                     try:
-                        details = future.result()
-                        detailed_results.append(details)
-
-                        print(
-                            f"[{index}/{len(rows)}] "
-                            f"{details['name']} | "
-                            f"Rating: {details['rating']} | "
-                            f"Reviews: {details['reviews']}"
-                        )
-
-                    except Exception as e:
-                        print(f"ERROR processing {row['name']}: {e}")
+                        append_to_csv(details, OUTPUT_FILE)
+                    except Exception as csv_err:
+                        print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
+                    
+                    # 2. Try saving to DB
+                    print(f"[VERBOSE] Attempting to save to Supabase Database...")
+                    try:
+                        save_businesses([details])
+                        print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
+                    except Exception as db_err:
+                        print(f"❌ [VERBOSE] DB SAVE FAILED for {details['name']}: {db_err}")
+                        
+                else:
+                    print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
         else:
-            print("No businesses met the review threshold for detailed scraping.")
-
-        # 4. Save Final Output
-        final_df = pd.DataFrame(detailed_results)
-        if not final_df.empty:
-            final_df.drop_duplicates(subset=["source_url"], inplace=True)
-            final_df.sort_values(by="reviews", ascending=False, inplace=True)
-        final_df.to_csv(OUTPUT_FILE, index=False)
-
-        print("\n" + "=" * 60)
-        print(f"FINAL RESULTS SAVED: {OUTPUT_FILE}")
-        print(final_df.head(10).to_string(index=False))
-
-        # Save to Supabase
-        records = final_df.to_dict("records")
-        # save_businesses(records)
-        print(f"Uploaded {len(records)} businesses to Supabase")
+            print("[VERBOSE] No businesses met the review threshold for detailed scraping. Phase 2 skipped.")
 
         elapsed = time.perf_counter() - start_time
-        print(f"\nTotal execution time: {elapsed:.2f} seconds")
+        print(f"\n{'='*60}\n[VERBOSE] Total execution time: {elapsed:.2f} seconds")
+        print(f"[VERBOSE] Check your CSV output at absolute path: {OUTPUT_FILE}\n{'='*60}")
 
     except Exception as e:
-        print(f"ERROR in mapsscraper_main: {e}")
+        print(f"❌ [VERBOSE] CRITICAL ERROR in mapsscraper_main: {e}")

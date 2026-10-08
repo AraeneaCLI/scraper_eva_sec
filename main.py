@@ -9,10 +9,8 @@ service="aluminium wire mesh manufacturers"
 city="melbourne"
 
 # 1. Broad Intent (Who they are)
-general_modifiers = [
-    "services", "contractors", "company", "specialists", "experts", 
-    "agency", "consultants", "applicators", "vendors", "solutions"
-]
+general_modifiers = ["contractors", "company", "services", "service providers", "experts", "specialists"]
+
 
 # 4. B2B / Scale Intent (Who they serve)
 b2b_modifiers = [
@@ -42,11 +40,11 @@ for mod in general_modifiers:
 
 # Add High-Intent / SEO-style long-tail keywords
 high_intent_queries = [
-    f"best {service} company in {city}",
-    f"top 10 {service} contractors {city}",
-    f"affordable {service} services {city}",
-    f"professional {service} {city}",
-    f"certified {service} experts {city}"
+    # f"best {service} company in {city}",
+    f"top {service} contractors {city}",
+    # f"affordable {service} services {city}",
+    # f"professional {service} {city}",
+    # f"certified {service} experts {city}"
 ]
 queries.extend(high_intent_queries)
 
