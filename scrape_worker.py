@@ -12,7 +12,7 @@ from app.scrapers.MapsScraper import scrape_worker, append_to_csv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent 
 # The CSV containing the results from Phase 1
-INPUT_FILE = BASE_DIR / "data" / "output" / "maps_businesses_basic.csv" 
+INPUT_FILE = BASE_DIR / "data" / "output" / "maps_businesses.csv" 
 # The final CSV where detailed data will be written
 OUTPUT_FILE = BASE_DIR / "data" / "output" / "maps_businesses_detailed.csv" 
 
