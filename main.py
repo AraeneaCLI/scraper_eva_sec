@@ -1,5 +1,6 @@
 from app.scrapers.MapsScraper import mapsscraper_main
 from app.scrapers.justdialScraper import justdial_scraper_main
+from app.scrapers.business_scraper import process_businesses_from_supabase
 
 
 # service = input("Enter the core service (e.g., waterproofing, solar, pest control): ").strip().lower()
@@ -51,11 +52,15 @@ queries.extend(high_intent_queries)
 # Deduplicate just in case
 queries = list(set(queries))
 
-print(f"Generated {len(queries)} unique search queries for {service.title()} in {city}.")
+# print(f"Generated {len(queries)} unique search queries for {service.title()} in {city}.")
 
-print("Entering Google Maps Scraper...")
-response = mapsscraper_main(queries)
-print("Google Maps Response Controller: - ", response)
+# print("Entering Google Maps Scraper...")
+# response = mapsscraper_main(queries)
+# print("Google Maps Response Controller: - ", response)
+
+print("Entering Supabase Business Scraper...")
+
+process_businesses_from_supabase()
 
 # print("Entering JustDial Scraper...")
 # response2 = justdial_scraper_main(queries)
