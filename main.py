@@ -1,62 +1,89 @@
+import time
+import traceback
 from app.scrapers.MapsScraper import mapsscraper_main
-from app.scrapers.justdialScraper import justdial_scraper_main
+# from app.scrapers.justdialScraper import justdial_scraper_main
 from app.scrapers.business_scraper import process_businesses_from_supabase
 
-# Change to the core product, let the modifiers do the work
-service = "aluminium wire mesh"
-
-# Define a list of cities
-cities = [
-    "Australia",
-    "Wollongong, New South Wales", 
-    "Whyalla, South Australia", 
-    "Newcastle, New South Wales", 
-    "Melbourne, Victoria", 
-    "Sydney, New South Wales"
-]
-
-# 1. Broad Intent - Strictly restricted to Manufacturers/Factories
-general_modifiers = ["manufacturers", "manufacturer", "manufacturing company", "factory", "producers"]
-
-# 2. B2B / Scale Intent (Optional: Wholesale/Bulk manufacturers)
-b2b_modifiers = [
-    "industrial", "wholesale", "bulk"
-]
-
-# Construct the massive query list
-queries = []
-
-for city in cities:
+def generate_search_queries(service):
+    """Generates optimized Google Maps search queries."""
     
-    # Generate Core Manufacturing Queries (e.g., "aluminium wire mesh manufacturers melbourne")
-    for mod in general_modifiers:
-        queries.append(f"{service} {mod} {city}")
-        
-    # Generate B2B/Wholesale Queries (Uncomment to use)
-    # for b2b in b2b_modifiers:
-    #     queries.append(f"{b2b} {service} manufacturers {city}")
-    #     queries.append(f"{b2b} {service} suppliers {city}")
-
-    # Add High-Intent long-tail keywords (Restricted to manufacturers)
-    high_intent_queries = [
-        f"top {service} manufacturers {city}",
-        f"best {service} manufacturers {city}",
-        f"industrial {service} manufacturers {city}"
+    # Simplified cities: Maps prefers "Melbourne" over "Melbourne, Victoria"
+    cities = [
+        "Australia", # Broad search
+        "Wollongong", 
+        "Whyalla", 
+        "Newcastle", 
+        "Melbourne", 
+        "Sydney"
     ]
-    queries.extend(high_intent_queries)
 
-# Deduplicate just in case
-queries = list(set(queries))
+    # Google Maps prefers standard business categories. 
+    # "Manufacturer" and "Factory" work well. "Manufacturing company" usually fails.
+    modifiers = ["", "manufacturers", "factory", "industrial", "suppliers"]
 
-print(f"Generated {len(queries)} unique search queries for {service.title()} across {len(cities)} cities.")
+    queries = []
+    
+    for city in cities:
+        for mod in modifiers:
+            # If modifier is empty, just search "service city" (highest converting query)
+            if mod == "":
+                queries.append(f"{service} {city}")
+            else:
+                queries.append(f"{service} {mod} {city}")
 
-print("Entering Google Maps Scraper...")
-response = mapsscraper_main(queries)
-print("Google Maps Response Controller: - ", response)
+    # Deduplicate queries to save execution time
+    unique_queries = list(set(queries))
+    print(f"[*] Generated {len(unique_queries)} optimized search queries for '{service.title()}'.")
+    
+    return unique_queries
 
-print("Entering Supabase Business Scraper...")
-process_businesses_from_supabase()
+def main():
+    print("="*60)
+    print("🚀 STARTING BUSINESS SCRAPING PIPELINE")
+    print("="*60)
 
-# print("Entering JustDial Scraper...")
-# response2 = justdial_scraper_main(queries)
-# print("JustDial Response Controller: - ", response2)
+    service = "aluminium wire mesh"
+    queries = generate_search_queries(service)
+
+    # ---------------------------------------------------------
+    # PHASE 1: GOOGLE MAPS SCRAPER
+    # ---------------------------------------------------------
+    print("\n[PHASE 1] Entering Google Maps Scraper...")
+    try:
+        response = mapsscraper_main(queries)
+        print(f"[+] Google Maps Scraper Completed. Response: {response}")
+    except Exception as e:
+        print(f"[-] ERROR in Google Maps Scraper: {e}")
+        traceback.print_exc()
+        print("[-] Skipping to the next scraper...")
+
+    # Optional delay to let the VM cool down / free up RAM between heavy browser sessions
+    time.sleep(3)
+
+    # ---------------------------------------------------------
+    # PHASE 2: JUSTDIAL SCRAPER (Commented Out)
+    # ---------------------------------------------------------
+    # print("\n[PHASE 2] Entering JustDial Scraper...")
+    # try:
+    #     response2 = justdial_scraper_main(queries)
+    #     print(f"[+] JustDial Scraper Completed. Response: {response2}")
+    # except Exception as e:
+    #     print(f"[-] ERROR in JustDial Scraper: {e}")
+
+    # ---------------------------------------------------------
+    # PHASE 3: SUPABASE / WEBSITE DEEP SCRAPER
+    # ---------------------------------------------------------
+    print("\n[PHASE 3] Entering Supabase Website Contact Scraper...")
+    try:
+        process_businesses_from_supabase()
+        print("[+] Supabase Business Scraper Completed.")
+    except Exception as e:
+        print(f"[-] ERROR in Supabase Scraper: {e}")
+        traceback.print_exc()
+
+    print("\n" + "="*60)
+    print("🏁 PIPELINE EXECUTION FINISHED")
+    print("="*60)
+
+if __name__ == "__main__":
+    main()
