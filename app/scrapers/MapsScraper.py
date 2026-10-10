@@ -11,6 +11,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import StaleElementReferenceException
 
+from dotenv import load_dotenv
+
 from supabase import create_client, Client
 
 # Assuming these are correctly defined in your selectors file
@@ -25,6 +27,7 @@ from app.controller.selectors.maps import (
     WEBSITE_SELECTOR
 )
 
+load_dotenv()  # Load environment variables from .env file
 REVIEW_THRESHOLD = 15
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
