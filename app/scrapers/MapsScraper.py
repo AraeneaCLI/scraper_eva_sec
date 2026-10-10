@@ -29,7 +29,7 @@ from app.controller.selectors.maps import (
 )
 
 load_dotenv()  # Load environment variables from .env file
-REVIEW_THRESHOLD = 1
+REVIEW_THRESHOLD = 0
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
@@ -338,7 +338,7 @@ def mapsscraper_main(queries):
         # Filter businesses based on reviews
         filtered_rows = [
             info for url, info in all_collected_businesses.items() 
-            if info.get("reviews") and info["reviews"] > REVIEW_THRESHOLD
+            if info.get("reviews") and info["reviews"] >= REVIEW_THRESHOLD
         ]
         
         print(f"[VERBOSE] Businesses passing the > {REVIEW_THRESHOLD} reviews threshold: {len(filtered_rows)}")
