@@ -9,6 +9,7 @@ import undetected_chromedriver as uc
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import StaleElementReferenceException
 
 from supabase import create_client, Client
 
@@ -23,9 +24,6 @@ from app.controller.selectors.maps import (
     PHONE_SELECTOR,
     WEBSITE_SELECTOR
 )
-
-# You can import your custom database function if you prefer it over the raw client below
-from app.database.supabase import save_businesses  
 
 REVIEW_THRESHOLD = 15
 
@@ -103,9 +101,8 @@ def extract_basic_info(business_element):
                 reviews = int(match.group().replace(",", ""))
                 
     except Exception:
+        # Ignore sub-element extraction errors, fallback to basic name/url
         pass
-
-    print(f"[DEBUG] Extracted: '{name}' | Reviews found: {reviews}")
 
     return {
         "name": name,
@@ -125,44 +122,64 @@ def collect_initial_businesses(driver, wait, query):
     time.sleep(4)
     
     print(f"[VERBOSE] Waiting for results panel...")
-    results_panel = wait.until(EC.presence_of_element_located(RESULTS_PANEL_SELECTOR))
+    wait.until(EC.presence_of_element_located(RESULTS_PANEL_SELECTOR))
     
     businesses_dict = {}
-    previous_total = 0
     no_new_results_count = 0
-
-    for scroll_number in range(40):
+    
+    # Increased loop range because we are capturing more data reliably now
+    for scroll_number in range(60):
         elements = driver.find_elements(*BUSINESS_SELECTOR)
         
+        if not elements:
+            time.sleep(2)
+            continue
+
+        current_batch_added = 0
+        
         for el in elements:
-            url = el.get_attribute("href")
-            if not url or url in businesses_dict:
+            try:
+                url = el.get_attribute("href")
+                if not url or url in businesses_dict:
+                    continue
+                
+                info = extract_basic_info(el)
+                if info:
+                    businesses_dict[url] = info
+                    current_batch_added += 1
+                    print(f"[DEBUG] Extracted: '{info['name']}' | Reviews: {info['reviews']}")
+                    
+            except StaleElementReferenceException:
+                # Normal behavior in Maps. Element was deleted from DOM while we were reading it.
                 continue
-            info = extract_basic_info(el)
-            if info:
-                businesses_dict[url] = info
+            except Exception as e:
+                pass
                 
         current_total = len(businesses_dict)
-        print(f"[VERBOSE] Scroll {scroll_number + 1}: {len(elements)} visible | {current_total} unique collected")
+        print(f"[VERBOSE] Scroll {scroll_number + 1}: {len(elements)} visible in DOM | {current_total} total unique collected")
         
-        if current_total == previous_total:
+        if current_batch_added == 0:
             no_new_results_count += 1
         else:
             no_new_results_count = 0
             
-        previous_total = current_total
-
-        if no_new_results_count >= 4:
-            print("[VERBOSE] No new businesses found. Stopping this search.")
+        # If we failed to find NEW businesses 5 times in a row, we are likely at the bottom.
+        if no_new_results_count >= 5:
+            if "You've reached the end of the list" in driver.page_source:
+                print("[VERBOSE] Reached the end of the list indicator.")
+            else:
+                print("[VERBOSE] No new businesses found after multiple attempts. Stopping scroll.")
             break
             
-        old_count = len(elements)
-        driver.execute_script("arguments[0].scrollTop = arguments[0].scrollHeight;", results_panel)
-
+        # --- THE FIX: Scroll the LAST visible element into view ---
+        # This forces the Maps API to fetch the next batch reliably.
         try:
-            WebDriverWait(driver, 5).until(lambda d: len(d.find_elements(*BUSINESS_SELECTOR)) > old_count)
-        except:
+            driver.execute_script("arguments[0].scrollIntoView(true);", elements[-1])
+        except Exception:
             pass
+        
+        # Give Google Maps time to render the next chunk of elements
+        time.sleep(2.5) 
         
     return businesses_dict
 
@@ -243,7 +260,6 @@ def scrape_worker(row):
 
 def insert_to_supabase(data_dict, table_name="businesses"):
     """Inserts the scraped dictionary into a Supabase table."""
-    print(f"[VERBOSE] Attempting to save to Supabase table '{table_name}'...")
     try:
         data, count = supabase.table(table_name).insert(data_dict).execute()
         print(f"[VERBOSE] Successfully inserted {data_dict['name']} into Supabase.")
@@ -252,14 +268,12 @@ def insert_to_supabase(data_dict, table_name="businesses"):
 
 def append_to_csv(data_dict, filepath):
     """Appends a single dictionary to the CSV in real-time."""
-    print(f"[VERBOSE] Attempting to save to CSV: {filepath}")
     filepath.parent.mkdir(parents=True, exist_ok=True)
     file_exists = os.path.isfile(filepath)
 
     with open(filepath, mode="a", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=data_dict.keys())
         if not file_exists:
-            print("[VERBOSE] CSV file does not exist, writing headers...")
             writer.writeheader()
         writer.writerow(data_dict)
     print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
@@ -276,7 +290,6 @@ def mapsscraper_main(queries):
         print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
         
         # --- PHASE 1: Find all businesses matching the queries ---
-        # NOTE: query is kept as a plain string here so search_box.send_keys() works.
         for query_str in queries:
             query_results = search_worker(query_str)
             all_collected_businesses.update(query_results)
@@ -299,24 +312,17 @@ def mapsscraper_main(queries):
             for index, row in enumerate(filtered_rows, start=1):
                 print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)}: {row['name']} ---")
                 
-                # Scrape the specific business URL (row is already a dictionary built in Phase 1)
                 details = scrape_worker(row)
                 
                 if "error" not in details:
                     print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
                     
-                    # 1. Save to CSV
                     try:
                         append_to_csv(details, OUTPUT_FILE)
                     except Exception as csv_err:
                         print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                     
-                    # 2. Save to Supabase 
-                    # Change "businesses" to your actual Supabase table name if different
                     insert_to_supabase(details, table_name="businesses")
-                    
-                    # Or use your imported module if you prefer:
-                    # save_businesses([details]) 
                 else:
                     print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
         else:
