@@ -263,24 +263,6 @@ def append_to_csv(data_dict, filepath):
     print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
 
 def mapsscraper_main(queries):
-    for query_item in queries:
-        # 1. Force it into a dictionary if a plain string was passed
-        if isinstance(query_item, str):
-            query_row = {"name": query_item, "url": ""}
-        else:
-            query_row = query_item
-            
-        print(f"\n--- Processing: {query_row['name']} ---")
-        
-        # 2. Scrape the data
-        scraped_data = scrape_worker(query_row)
-        
-        # 3. Insert into Supabase
-        if scraped_data:
-            insert_to_supabase(scraped_data, table_name="your_table_name")
-            
-        print(f"--- Finished processing: {query_row['name']} ---\n")
-    
     # 1. Start the virtual display before running any Chrome instances
     display = Display(visible=0, size=(1920, 1080))
     display.start()
@@ -291,13 +273,19 @@ def mapsscraper_main(queries):
     try:
         print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
         
+        # --- PHASE 1: Find all businesses matching the queries ---
         for query in queries:
+            # Force it into a dictionary if a plain string was passed in main.py
+            if isinstance(query, str):
+                query = {"name": query, "url": ""}
+                
             query_results = search_worker(query)
             all_collected_businesses.update(query_results)
-            print(f"[VERBOSE] Finished query: '{query}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
+            print(f"[VERBOSE] Finished query: '{query['name']}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
 
         print(f"\n[VERBOSE] Phase 1 completed. Total unique businesses found: {len(all_collected_businesses)}")
 
+        # Filter businesses based on reviews
         filtered_rows = [
             info for url, info in all_collected_businesses.items() 
             if info.get("reviews") and info["reviews"] > REVIEW_THRESHOLD
@@ -305,23 +293,29 @@ def mapsscraper_main(queries):
         
         print(f"[VERBOSE] Businesses passing the > {REVIEW_THRESHOLD} reviews threshold: {len(filtered_rows)}")
 
+        # --- PHASE 2: Scrape details and insert to Supabase ---
         if filtered_rows:
             print(f"\n[VERBOSE] Starting Phase 2: Detailed Scraping and Saving...")
             
             for index, row in enumerate(filtered_rows, start=1):
                 print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)}: {row['name']} ---")
                 
+                # Scrape the specific business URL
                 details = scrape_worker(row)
                 
                 if "error" not in details:
                     print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
+                    
+                    # 1. Save to CSV
                     try:
                         append_to_csv(details, OUTPUT_FILE)
                     except Exception as csv_err:
                         print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                     
+                    # 2. Save to Supabase (Ensure insert_to_supabase is defined in your file)
                     try:
-                        save_businesses([details])
+                        insert_to_supabase(details, table_name="your_table_name")
+                        # OR if you are using your own function: save_businesses([details])
                         print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
                     except Exception as db_err:
                         print(f"❌ [VERBOSE] DB SAVE FAILED for {details['name']}: {db_err}")
