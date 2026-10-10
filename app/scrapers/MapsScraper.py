@@ -263,27 +263,23 @@ def append_to_csv(data_dict, filepath):
     print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
 
 def mapsscraper_main(queries):
-    """Main loop to process queries one by one."""
-    
-    # Example CSV path
-    # csv_path = Path("scraped_data.csv") 
-
-    for query_row in queries:
+    for query_item in queries:
+        # 1. Force it into a dictionary if a plain string was passed
+        if isinstance(query_item, str):
+            query_row = {"name": query_item, "url": ""}
+        else:
+            query_row = query_item
+            
         print(f"\n--- Processing: {query_row['name']} ---")
         
-        # 1. Scrape the data
+        # 2. Scrape the data
         scraped_data = scrape_worker(query_row)
         
-        # 2. Insert into Supabase (Before moving to the next query)
+        # 3. Insert into Supabase
         if scraped_data:
-            # Note: Ensure the keys in `scraped_data` exactly match the column names in your Supabase table.
             insert_to_supabase(scraped_data, table_name="your_table_name")
             
-            # 3. (Optional) Also save to CSV as a backup
-            # append_to_csv(scraped_data, csv_path)
-            
-        print(f"--- Finished processing: {query_row['name']}, moving to next query ---\n")
-    """Main execution orchestrator - Uses a Virtual Display to fake a monitor."""
+        print(f"--- Finished processing: {query_row['name']} ---\n")
     
     # 1. Start the virtual display before running any Chrome instances
     display = Display(visible=0, size=(1920, 1080))
