@@ -3,7 +3,6 @@ import re
 import csv
 import os
 from pathlib import Path
-from app.database.supabase import save_businesses  
 
 from pyvirtualdisplay import Display
 import undetected_chromedriver as uc
@@ -13,6 +12,7 @@ from selenium.webdriver.support import expected_conditions as EC
 
 from supabase import create_client, Client
 
+# Assuming these are correctly defined in your selectors file
 from app.controller.selectors.maps import (
     SEARCH_BOX_SELECTOR,
     RESULTS_PANEL_SELECTOR,
@@ -23,6 +23,9 @@ from app.controller.selectors.maps import (
     PHONE_SELECTOR,
     WEBSITE_SELECTOR
 )
+
+# You can import your custom database function if you prefer it over the raw client below
+from app.database.supabase import save_businesses  
 
 REVIEW_THRESHOLD = 15
 
@@ -242,7 +245,6 @@ def insert_to_supabase(data_dict, table_name="businesses"):
     """Inserts the scraped dictionary into a Supabase table."""
     print(f"[VERBOSE] Attempting to save to Supabase table '{table_name}'...")
     try:
-        # We execute the insert. Supabase will return the inserted data or raise an exception.
         data, count = supabase.table(table_name).insert(data_dict).execute()
         print(f"[VERBOSE] Successfully inserted {data_dict['name']} into Supabase.")
     except Exception as e:
@@ -274,14 +276,11 @@ def mapsscraper_main(queries):
         print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
         
         # --- PHASE 1: Find all businesses matching the queries ---
-        for query in queries:
-            # Force it into a dictionary if a plain string was passed in main.py
-            if isinstance(query, str):
-                query = {"name": query, "url": ""}
-                
-            query_results = search_worker(query)
+        # NOTE: query is kept as a plain string here so search_box.send_keys() works.
+        for query_str in queries:
+            query_results = search_worker(query_str)
             all_collected_businesses.update(query_results)
-            print(f"[VERBOSE] Finished query: '{query['name']}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
+            print(f"[VERBOSE] Finished query: '{query_str}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
 
         print(f"\n[VERBOSE] Phase 1 completed. Total unique businesses found: {len(all_collected_businesses)}")
 
@@ -300,7 +299,7 @@ def mapsscraper_main(queries):
             for index, row in enumerate(filtered_rows, start=1):
                 print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)}: {row['name']} ---")
                 
-                # Scrape the specific business URL
+                # Scrape the specific business URL (row is already a dictionary built in Phase 1)
                 details = scrape_worker(row)
                 
                 if "error" not in details:
@@ -312,13 +311,12 @@ def mapsscraper_main(queries):
                     except Exception as csv_err:
                         print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                     
-                    # 2. Save to Supabase (Ensure insert_to_supabase is defined in your file)
-                    try:
-                        insert_to_supabase(details, table_name="your_table_name")
-                        # OR if you are using your own function: save_businesses([details])
-                        print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
-                    except Exception as db_err:
-                        print(f"❌ [VERBOSE] DB SAVE FAILED for {details['name']}: {db_err}")
+                    # 2. Save to Supabase 
+                    # Change "businesses" to your actual Supabase table name if different
+                    insert_to_supabase(details, table_name="businesses")
+                    
+                    # Or use your imported module if you prefer:
+                    # save_businesses([details]) 
                 else:
                     print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
         else:
