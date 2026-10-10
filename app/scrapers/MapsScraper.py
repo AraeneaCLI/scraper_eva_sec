@@ -9,8 +9,6 @@ import undetected_chromedriver as uc
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import StaleElementReferenceException
-
 from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from dotenv import load_dotenv
 
@@ -211,7 +209,7 @@ def search_worker(query):
     try:
         return collect_initial_businesses(driver, wait, query)
     except Exception as e:
-        print(f"❌ [VERBOSE] ERROR searching '{query}'.")
+        print(f"❌ [VERBOSE] ERROR searching '{query}': {e}")
         # Save a screenshot for unexpected exceptions
         safe_query = "".join([c for c in query if c.isalpha() or c.isdigit() or c==' ']).rstrip()
         driver.save_screenshot(f"error_fatal_{safe_query.replace(' ', '_')}.png")
@@ -221,18 +219,6 @@ def search_worker(query):
         driver.quit()
         print(f"[VERBOSE] Closed browser for search worker: {query}")
 
-def search_worker(query):
-    """Runs one Google Maps search using its own Chrome driver."""
-    print(f"\n{'='*60}\n[VERBOSE] STARTING SEARCH WORKER FOR: {query}\n{'='*60}")
-    driver, wait = init_driver()
-    try:
-        return collect_initial_businesses(driver, wait, query)
-    except Exception as e:
-        print(f"❌ [VERBOSE] ERROR searching '{query}': {e}")
-        return {}
-    finally:
-        driver.quit()
-        print(f"[VERBOSE] Closed browser for search worker: {query}")
 
 def scrape_detailed_info(driver, basic_data):
     """Navigates to a specific business URL and extracts deep details."""
@@ -322,52 +308,58 @@ def mapsscraper_main(queries):
     display.start()
     
     start_time = time.perf_counter()
-    all_collected_businesses = {}
+    
+    # Global set to track URLs we've already scraped to avoid duplicates across different queries
+    processed_urls = set() 
     
     try:
-        print(f"[VERBOSE] Starting Phase 1: Search Queries. Total queries: {len(queries)}")
+        print(f"[VERBOSE] Starting Orchestrator. Total queries: {len(queries)}")
         
-        # --- PHASE 1: Find all businesses matching the queries ---
+        # Iterate over each query one by one
         for query_str in queries:
-            query_results = search_worker(query_str)
-            all_collected_businesses.update(query_results)
-            print(f"[VERBOSE] Finished query: '{query_str}' | Total accumulated unique businesses: {len(all_collected_businesses)}")
-
-        print(f"\n[VERBOSE] Phase 1 completed. Total unique businesses found: {len(all_collected_businesses)}")
-
-        # Filter businesses based on reviews
-        filtered_rows = [
-            info for url, info in all_collected_businesses.items() 
-            if info.get("reviews") and info["reviews"] >= REVIEW_THRESHOLD
-        ]
-        
-        print(f"[VERBOSE] Businesses passing the > {REVIEW_THRESHOLD} reviews threshold: {len(filtered_rows)}")
-
-        # --- PHASE 2: Scrape details and insert to Supabase ---
-        if filtered_rows:
-            print(f"\n[VERBOSE] Starting Phase 2: Detailed Scraping and Saving...")
             
-            for index, row in enumerate(filtered_rows, start=1):
-                print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)}: {row['name']} ---")
+            # --- PHASE 1: Find all businesses matching this specific query ---
+            query_results = search_worker(query_str)
+            print(f"[VERBOSE] Finished basic search for '{query_str}'. Found {len(query_results)} total raw businesses.")
+
+            # Filter businesses based on reviews AND ensure we haven't processed them already
+            filtered_rows = [
+                info for url, info in query_results.items() 
+                if info.get("reviews") is not None 
+                and info["reviews"] >= REVIEW_THRESHOLD
+                and url not in processed_urls
+            ]
+            
+            print(f"[VERBOSE] Businesses passing review threshold and new to DB: {len(filtered_rows)}")
+
+            # --- PHASE 2: Scrape details and insert immediately for this specific query ---
+            if filtered_rows:
+                print(f"\n[VERBOSE] Starting Detailed Scraping and Saving for '{query_str}'...")
                 
-                details = scrape_worker(row)
-                
-                if "error" not in details:
-                    print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
+                for index, row in enumerate(filtered_rows, start=1):
+                    print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)} for current query: {row['name']} ---")
                     
-                    try:
-                        append_to_csv(details, OUTPUT_FILE)
-                    except Exception as csv_err:
-                        print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
+                    details = scrape_worker(row)
                     
-                    insert_to_supabase(details, table_name="businesses")
-                else:
-                    print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
-        else:
-            print("[VERBOSE] No businesses met the review threshold for detailed scraping. Phase 2 skipped.")
+                    if "error" not in details:
+                        print(f"[VERBOSE] Successfully scraped details for {details['name']}.")
+                        
+                        try:
+                            append_to_csv(details, OUTPUT_FILE)
+                        except Exception as csv_err:
+                            print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
+                        
+                        insert_to_supabase(details, table_name="businesses")
+                        
+                        # Add to our tracker so we don't scrape this exact same URL if another query finds it
+                        processed_urls.add(row['url'])
+                    else:
+                        print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
+            else:
+                print(f"[VERBOSE] No businesses to process for '{query_str}'. Moving to next query.")
 
         elapsed = time.perf_counter() - start_time
-        print(f"\n{'='*60}\n[VERBOSE] Total execution time: {elapsed:.2f} seconds")
+        print(f"\n{'='*60}\n[VERBOSE] Total execution time: {elapsed:.2f} seconds\n{'='*60}")
 
     except Exception as e:
         print(f"❌ [VERBOSE] CRITICAL ERROR in mapsscraper_main: {e}")
