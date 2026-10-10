@@ -29,7 +29,7 @@ from app.controller.selectors.maps import (
 )
 
 load_dotenv()  # Load environment variables from .env file
-REVIEW_THRESHOLD = 15
+REVIEW_THRESHOLD = 1
 
 SUPABASE_URL = os.getenv("SUPABASE_URL")
 SUPABASE_KEY = os.getenv("SUPABASE_KEY")
