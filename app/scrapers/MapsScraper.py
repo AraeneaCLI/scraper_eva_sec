@@ -43,13 +43,13 @@ POSSIBLE_CATEGORIES = [
     "aluminium wire mesh",
     "aluminum wire mesh",
     "wire mesh manufacturer",
-    "wire mesh supplier",
+    # "wire mesh supplier",
     "mesh manufacturer",
     "metal mesh",
     "wire weaving",
     "industrial mesh",
     "wire drawing",
-    "metal supplier",
+    # "metal supplier",
     "manufacturer"
 ]
 

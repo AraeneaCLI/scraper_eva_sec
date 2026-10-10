@@ -2,7 +2,7 @@
 # Environment Variables
 # =========================
 # NEVER commit your .env file containing Google OAuth secrets and HF Tokens!
-.env
+# .env
 .env.local
 .env.*
 
