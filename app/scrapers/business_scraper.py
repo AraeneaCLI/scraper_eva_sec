@@ -190,8 +190,9 @@ def process_businesses_from_supabase():
     try:
         print("Fetching businesses with websites from Supabase...")
         try:
+            # We select the scraped columns so we can check if they are populated
             response = supabase.table('businesses') \
-                .select('id, name, website') \
+                .select('id, name, website, scraped_emails, scraped_phones, social_urls') \
                 .execute()
                 
             businesses = response.data
@@ -210,6 +211,17 @@ def process_businesses_from_supabase():
             return
 
         for index, business in enumerate(valid_businesses, start=1):
+            
+            # Retrieve the lists from Supabase (falling back to [] if None)
+            emails = business.get('scraped_emails') or []
+            phones = business.get('scraped_phones') or []
+            socials = business.get('social_urls') or []
+            
+            # SKIP LOGIC: If the database has anything inside these arrays (including our "NONE" placeholder), skip it.
+            if len(emails) > 0 or len(phones) > 0 or len(socials) > 0:
+                print(f"[{index}/{len(valid_businesses)}] Skipping: {business['name']} (Already scraped)")
+                continue
+
             website = str(business['website']).strip()
             
             # Ensure URL has a scheme
@@ -223,10 +235,11 @@ def process_businesses_from_supabase():
                 contacts = scrape_website_contacts(website)
                 
                 # 2. Update the Supabase record
+                # FALLBACK LOGIC: If we find 0 contacts, we push ["NONE"] so it isn't an empty `[]`
                 update_data = {
-                    "scraped_emails": contacts["emails"],
-                    "scraped_phones": contacts["phone_numbers"],
-                    "social_urls": contacts["social_urls"]
+                    "scraped_emails": contacts["emails"] if contacts["emails"] else ["NONE"],
+                    "scraped_phones": contacts["phone_numbers"] if contacts["phone_numbers"] else ["NONE"],
+                    "social_urls": contacts["social_urls"] if contacts["social_urls"] else ["NONE"]
                 }
                 
                 supabase.table('businesses').update(update_data).eq('id', business['id']).execute()
@@ -236,6 +249,11 @@ def process_businesses_from_supabase():
                 
             except TimeoutException:
                 print(f"  ⚠️ Error: The website took too long to load. Skipping.\n")
+                
+                # If a site times out permanently, we can mark it as NONE so we don't hang on it every time
+                error_data = {"scraped_emails": ["NONE"], "scraped_phones": ["NONE"], "social_urls": ["NONE"]}
+                supabase.table('businesses').update(error_data).eq('id', business['id']).execute()
+                
             except Exception as exc:
                 print(f"  ❌ Scraping failed: {type(exc).__name__}: {exc}\n")
                 

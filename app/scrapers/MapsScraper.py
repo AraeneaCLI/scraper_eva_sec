@@ -11,6 +11,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import StaleElementReferenceException
 
+from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from dotenv import load_dotenv
 
 from supabase import create_client, Client
@@ -118,19 +119,44 @@ def collect_initial_businesses(driver, wait, query):
     """Searches for a query, scrolls the results panel, and returns a dict of basic business data."""
     print(f"[VERBOSE] Opening Google Maps for query: '{query}'")
     driver.get("https://www.google.com/maps")
+    time.sleep(2) # Give the page a moment to breathe
     
-    search_box = wait.until(EC.presence_of_element_located(SEARCH_BOX_SELECTOR))
-    search_box.clear()
-    search_box.send_keys(query + "\n")
+    # 1. Handle annoying Google Cookie/Consent Popups that block the screen on VMs
+    try:
+        cookie_buttons = driver.find_elements(By.XPATH, '//button[.//span[contains(text(), "Accept all") or contains(text(), "I agree")]]')
+        if cookie_buttons:
+            print("[VERBOSE] Cookie consent popup detected. Accepting...")
+            cookie_buttons[0].click()
+            time.sleep(2)
+    except Exception:
+        pass
+    
+    # 2. Safely look for the search box
+    try:
+        search_box = wait.until(EC.presence_of_element_located(SEARCH_BOX_SELECTOR))
+        search_box.clear()
+        search_box.send_keys(query + "\n")
+    except TimeoutException:
+        print("❌ [VERBOSE] Timeout: Could not find the search box.")
+        driver.save_screenshot(f"error_searchbox.png")
+        print("📸 Saved screenshot to error_searchbox.png")
+        return {}
+
     time.sleep(4)
     
+    # 3. Safely look for the results panel
     print(f"[VERBOSE] Waiting for results panel...")
-    wait.until(EC.presence_of_element_located(RESULTS_PANEL_SELECTOR))
+    try:
+        wait.until(EC.presence_of_element_located(RESULTS_PANEL_SELECTOR))
+    except TimeoutException:
+        print(f"⚠️ [VERBOSE] Timeout: No results panel found for '{query}'. Google may have returned 0 results, a single exact match, or a CAPTCHA.")
+        driver.save_screenshot(f"error_nopanel_{query.replace(' ', '_')}.png")
+        print(f"📸 Saved screenshot to error_nopanel_{query.replace(' ', '_')}.png")
+        return {}
     
     businesses_dict = {}
     no_new_results_count = 0
     
-    # Increased loop range because we are capturing more data reliably now
     for scroll_number in range(60):
         elements = driver.find_elements(*BUSINESS_SELECTOR)
         
@@ -153,9 +179,8 @@ def collect_initial_businesses(driver, wait, query):
                     print(f"[DEBUG] Extracted: '{info['name']}' | Reviews: {info['reviews']}")
                     
             except StaleElementReferenceException:
-                # Normal behavior in Maps. Element was deleted from DOM while we were reading it.
                 continue
-            except Exception as e:
+            except Exception:
                 pass
                 
         current_total = len(businesses_dict)
@@ -166,25 +191,35 @@ def collect_initial_businesses(driver, wait, query):
         else:
             no_new_results_count = 0
             
-        # If we failed to find NEW businesses 5 times in a row, we are likely at the bottom.
         if no_new_results_count >= 5:
-            if "You've reached the end of the list" in driver.page_source:
-                print("[VERBOSE] Reached the end of the list indicator.")
-            else:
-                print("[VERBOSE] No new businesses found after multiple attempts. Stopping scroll.")
+            print("[VERBOSE] No new businesses found after multiple attempts. Stopping scroll.")
             break
             
-        # --- THE FIX: Scroll the LAST visible element into view ---
-        # This forces the Maps API to fetch the next batch reliably.
         try:
             driver.execute_script("arguments[0].scrollIntoView(true);", elements[-1])
         except Exception:
             pass
         
-        # Give Google Maps time to render the next chunk of elements
         time.sleep(2.5) 
         
     return businesses_dict
+
+def search_worker(query):
+    """Runs one Google Maps search using its own Chrome driver."""
+    print(f"\n{'='*60}\n[VERBOSE] STARTING SEARCH WORKER FOR: {query}\n{'='*60}")
+    driver, wait = init_driver()
+    try:
+        return collect_initial_businesses(driver, wait, query)
+    except Exception as e:
+        print(f"❌ [VERBOSE] ERROR searching '{query}'.")
+        # Save a screenshot for unexpected exceptions
+        safe_query = "".join([c for c in query if c.isalpha() or c.isdigit() or c==' ']).rstrip()
+        driver.save_screenshot(f"error_fatal_{safe_query.replace(' ', '_')}.png")
+        print(f"📸 Saved screenshot of the error to check what went wrong.")
+        return {}
+    finally:
+        driver.quit()
+        print(f"[VERBOSE] Closed browser for search worker: {query}")
 
 def search_worker(query):
     """Runs one Google Maps search using its own Chrome driver."""
