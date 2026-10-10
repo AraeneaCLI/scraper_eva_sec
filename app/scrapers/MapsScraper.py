@@ -11,6 +11,8 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 
+from supabase import create_client, Client
+
 from app.controller.selectors.maps import (
     SEARCH_BOX_SELECTOR,
     RESULTS_PANEL_SELECTOR,
@@ -23,6 +25,14 @@ from app.controller.selectors.maps import (
 )
 
 REVIEW_THRESHOLD = 15
+
+SUPABASE_URL = os.getenv("SUPABASE_URL")
+SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+
+if not SUPABASE_URL or not SUPABASE_KEY:
+    raise ValueError("Missing SUPABASE_URL or SUPABASE_KEY in environment variables. Make sure your .env file is set up.")
+
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent 
 OUTPUT_DIR = BASE_DIR / "data" / "output"
@@ -215,18 +225,28 @@ def scrape_worker(row):
         print(f"❌ [VERBOSE] ERROR scraping detailed info for '{row['name']}': {e}")
         return {
             "name": row["name"],
-            "rating": row["rating"],
-            "reviews": row["reviews"],
+            "rating": row.get("rating", "N/A"),
+            "reviews": row.get("reviews", "N/A"),
             "category": "Error",
             "address": "Not available",
             "phone": "Not available",
             "website": "Not available",
             "source": "Google Maps",
-            "source_url": row["url"],
+            "source_url": row.get("url", "N/A"),
             "error": str(e)
         }
     finally:
         driver.quit()
+
+def insert_to_supabase(data_dict, table_name="businesses"):
+    """Inserts the scraped dictionary into a Supabase table."""
+    print(f"[VERBOSE] Attempting to save to Supabase table '{table_name}'...")
+    try:
+        # We execute the insert. Supabase will return the inserted data or raise an exception.
+        data, count = supabase.table(table_name).insert(data_dict).execute()
+        print(f"[VERBOSE] Successfully inserted {data_dict['name']} into Supabase.")
+    except Exception as e:
+        print(f"❌ [VERBOSE] Failed to insert {data_dict['name']} into Supabase: {e}")
 
 def append_to_csv(data_dict, filepath):
     """Appends a single dictionary to the CSV in real-time."""
@@ -243,6 +263,26 @@ def append_to_csv(data_dict, filepath):
     print(f"[VERBOSE] Successfully wrote {data_dict['name']} to CSV.")
 
 def mapsscraper_main(queries):
+    """Main loop to process queries one by one."""
+    
+    # Example CSV path
+    # csv_path = Path("scraped_data.csv") 
+
+    for query_row in queries:
+        print(f"\n--- Processing: {query_row['name']} ---")
+        
+        # 1. Scrape the data
+        scraped_data = scrape_worker(query_row)
+        
+        # 2. Insert into Supabase (Before moving to the next query)
+        if scraped_data:
+            # Note: Ensure the keys in `scraped_data` exactly match the column names in your Supabase table.
+            insert_to_supabase(scraped_data, table_name="your_table_name")
+            
+            # 3. (Optional) Also save to CSV as a backup
+            # append_to_csv(scraped_data, csv_path)
+            
+        print(f"--- Finished processing: {query_row['name']}, moving to next query ---\n")
     """Main execution orchestrator - Uses a Virtual Display to fake a monitor."""
     
     # 1. Start the virtual display before running any Chrome instances
