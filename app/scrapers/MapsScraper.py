@@ -42,17 +42,17 @@ OUTPUT_DIR = BASE_DIR / "data" / "output"
 OUTPUT_FILE = OUTPUT_DIR / "maps_businesses.csv"
 
 POSSIBLE_CATEGORIES = [
-    "aluminium wire mesh",
-    "aluminum wire mesh",
-    "wire mesh manufacturer",
+    "Base Metals and Articles of Base Metal",
+    # "aluminum wire mesh",
+    "Base Metals and Articles of Base Metal manufacturer",
     # "wire mesh supplier",
-    "mesh manufacturer",
-    "metal mesh",
-    "wire weaving",
-    "industrial mesh",
-    "wire drawing",
-    # "metal supplier",
-    "manufacturer"
+    "Base Metals and Articles of Base Metal manufacturer",
+    "Base Metals and Articles of Base Metal mesh",
+    # "wire weaving",
+    # "industrial mesh",
+    # "wire drawing",
+    "Base Metals and Articles of Base Metal supplier",
+    "suppliers"
 ]
 
 def init_driver():

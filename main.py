@@ -9,16 +9,16 @@ def generate_search_queries(service):
     
     # Simplified cities: Maps prefers "Melbourne" over "Melbourne, Victoria"
     cities = [
-        "Australia", 
-        "Wollongong", 
-        "Whyalla", 
-        "Newcastle", 
-        "Melbourne", 
-        "Sydney",
-        "Acton",
-"Ainslie",
-"Amaroo",
-"Aranda",
+        "Ajman free zone", 
+        "Sharjah", 
+        "Al hamriyah", 
+        "Dubai", 
+        "Umm Al Quwain", 
+#         "Sydney",
+#         "Acton",
+# "Ainslie",
+# "Amaroo",
+# "Aranda",
 # "Banks",
 # "Barton",
 # "Belconnen",
@@ -82,7 +82,7 @@ def main():
     print("🚀 STARTING BUSINESS SCRAPING PIPELINE")
     print("="*60)
 
-    service = "aluminium wire mesh"
+    service = "Base Metals and Articles of Base Metal"
     queries = generate_search_queries(service)
 
     # ---------------------------------------------------------
