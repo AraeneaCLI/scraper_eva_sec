@@ -1,129 +1,87 @@
-import time
-import traceback
 from app.scrapers.MapsScraper import mapsscraper_main
-# from app.scrapers.justdialScraper import justdial_scraper_main
-from app.scrapers.business_scraper import process_businesses_from_supabase
+from app.scrapers.justdialScraper import justdial_scraper_main
 
-def generate_search_queries(service):
-    """Generates optimized Google Maps search queries."""
-    
-    # Simplified cities: Maps prefers "Melbourne" over "Melbourne, Victoria"
-    cities = [
-        "Ajman free zone", 
-        "Sharjah", 
-        "Al hamriyah", 
-        "Dubai", 
-        "Umm Al Quwain", 
-#         "Sydney",
-#         "Acton",
-# "Ainslie",
-# "Amaroo",
-# "Aranda",
-# "Banks",
-# "Barton",
-# "Belconnen",
-# "Bonner",
-# "Bonython",
-# "Braddon",
-# "Bruce",
-# "Calwell",
-# "Campbell",
-# "Canberra",
-# "Casey",
-# "Chapman",
-# "Charnwood",
-# "Chifley",
-# "Chisholm",
-# "City",
-# "Conder",
-# "Cook",
-# "Coombs",
-# "Crace",
-# "Curtin",
-# "Deakin",
-# "Dickson",
-# "Downer",
-# "Duffy",
-# "Dunlop",
-# "Evatt",
-# "Fadden",
-# "Farrer",
-# "Fisher",
-# "Florey",
-# "Flynn",
-# "Forde",
-# "Forrest",
-# "Franklin",
-# "Fraser",
-    ]
+city = "Mumbai"
 
-    # Google Maps prefers standard business categories. 
-    # "Manufacturer" and "Factory" work well. "Manufacturing company" usually fails.
-    modifiers = ["Manufacturing company", "manufacturers", "factory", "industrial"]
+core_services = [
+    "property broker",
+    "real estate agent",
+    "property dealer",
+    "real estate consultant",
+    "estate agency",
+    "property consultant"
+]
 
-    queries = []
-    
-    for city in cities:
-        for mod in modifiers:
-            # If modifier is empty, just search "service city" (highest converting query)
-            if mod == "":
-                queries.append(f"{service} {city}")
-            else:
-                queries.append(f"{service} {mod} {city}")
+andheri_localities = [
+    "Andheri",
+    "Andheri West",
+    "Andheri East",
+    "Lokhandwala Andheri",
+    "Versova Andheri",
+    "Oshiwara Andheri",
+    "Four Bungalows Andheri",
+    "Seven Bungalows Andheri",
+    "DN Nagar Andheri",
+    "Azad Nagar Andheri",
+    "Veera Desai Road Andheri",
+    "Marol Andheri",
+    "Chakala Andheri",
+    "JB Nagar Andheri",
+    "MIDC Andheri",
+    "Sakinaka Andheri",
+    "SEEPZ Andheri",
+    "Mahakali Caves Road Andheri",
+    "Sahar Road Andheri"
+]
 
-    # Deduplicate queries to save execution time
-    unique_queries = list(set(queries))
-    print(f"[*] Generated {len(unique_queries)} optimized search queries for '{service.title()}'.")
-    
-    return unique_queries
+segment_modifiers = [
+    "residential",
+    "commercial",
+    "rental",
+    "flat",
+    "office space",
+    "luxury",
+    "RERA registered"
+]
 
-def main():
-    print("="*60)
-    print("🚀 STARTING BUSINESS SCRAPING PIPELINE")
-    print("="*60)
+# Construct the broad query list
+queries = []
 
-    service = "Base Metals and Articles of Base Metal"
-    queries = generate_search_queries(service)
+# A. Core Services x Main Andheri Zones
+for service in core_services:
+    for area in ["Andheri", "Andheri West", "Andheri East"]:
+        queries.append(f"{service} {area} {city}")
 
-    # ---------------------------------------------------------
-    # PHASE 1: GOOGLE MAPS SCRAPER
-    # ---------------------------------------------------------
-    print("\n[PHASE 1] Entering Google Maps Scraper...")
-    try:
-        response = mapsscraper_main(queries)
-        print(f"[+] Google Maps Scraper Completed. Response: {response}")
-    except Exception as e:
-        print(f"[-] ERROR in Google Maps Scraper: {e}")
-        traceback.print_exc()
-        print("[-] Skipping to the next scraper...")
+# B. Micro-locality Coverage (using the top 2 highest-volume terms)
+for area in andheri_localities:
+    queries.append(f"real estate agent {area} {city}")
+    queries.append(f"property broker {area} {city}")
 
-    # Optional delay to let the VM cool down / free up RAM between heavy browser sessions
-    time.sleep(3)
+# C. Segment / Specialty Queries (Commercial, Rental, Residential, etc.)
+for mod in segment_modifiers:
+    queries.append(f"{mod} property broker Andheri {city}")
+    queries.append(f"{mod} real estate agent Andheri West {city}")
+    queries.append(f"{mod} real estate agent Andheri East {city}")
 
-    # ---------------------------------------------------------
-    # PHASE 2: JUSTDIAL SCRAPER (Commented Out)
-    # ---------------------------------------------------------
-    # print("\n[PHASE 2] Entering JustDial Scraper...")
-    # try:
-    #     response2 = justdial_scraper_main(queries)
-    #     print(f"[+] JustDial Scraper Completed. Response: {response2}")
-    # except Exception as e:
-    #     print(f"[-] ERROR in JustDial Scraper: {e}")
+# D. High-Intent Queries
+high_intent_queries = [
+    f"top real estate agents in Andheri {city}",
+    f"best property brokers in Andheri West {city}",
+    f"best property brokers in Andheri East {city}",
+    f"commercial property dealers Andheri East {city}",
+    f"flat on rent broker Andheri {city}"
+]
+queries.extend(high_intent_queries)
 
-    # ---------------------------------------------------------
-    # PHASE 3: SUPABASE / WEBSITE DEEP SCRAPER
-    # ---------------------------------------------------------
-    print("\n[PHASE 3] Entering Supabase Website Contact Scraper...")
-    try:
-        process_businesses_from_supabase()
-        print("[+] Supabase Business Scraper Completed.")
-    except Exception as e:
-        print(f"[-] ERROR in Supabase Scraper: {e}")
-        traceback.print_exc()
+# Deduplicate while preserving a clean list
+queries = list(set(queries))
 
-    print("\n" + "="*60)
-    print("🏁 PIPELINE EXECUTION FINISHED")
-    print("="*60)
+print(f"Generated {len(queries)} unique search queries for Property Brokers in Andheri, {city}.")
 
-if __name__ == "__main__":
-    main()
+print("Entering Google Maps Scraper...")
+response = mapsscraper_main(queries)
+print("Google Maps Response Controller: - ", response)
+
+# print("Entering JustDial Scraper...")
+# response2 = justdial_scraper_main(queries)
+# print("JustDial Response Controller: - ", response2)

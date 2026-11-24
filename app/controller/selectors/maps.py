@@ -7,8 +7,8 @@ RESULTS_PANEL_SELECTOR = (By.CSS_SELECTOR, 'div[role="feed"]')
 
 # Business card
 BUSINESS_SELECTOR = (By.CLASS_NAME, "hfpxzc")
-RATING_SELECTOR = (By.CSS_SELECTOR, "span.MW4etd")
-REVIEW_SELECTOR = (By.CSS_SELECTOR, "span.UY7F9")
+RATING_SELECTOR = (By.CSS_SELECTOR, "span.Y0A0hc")
+REVIEW_SELECTOR = (By.CSS_SELECTOR, "span.hE1fue")
 
 # Business detail page
 ADDRESS_SELECTOR = (By.CSS_SELECTOR, 'button[aria-label^="Address:"]')
