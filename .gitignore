@@ -1,0 +1,74 @@
+# =========================
+# Environment Variables
+# =========================
+# NEVER commit your .env file containing Google OAuth secrets and HF Tokens!
+.env
+.env.local
+.env.*
+
+# =========================
+# AI Models & Hugging Face
+# =========================
+# Ignore downloaded model weights and tokenizers
+.cache/
+.cache/huggingface/
+hf_home/
+*.safetensors
+*.bin
+*.h5
+*.msgpack
+*.onnx
+*.ot
+
+# =========================
+# Python & Virtual Environments
+# =========================
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments
+venv/
+env/
+.venv/
+.env/
+ENV/
+
+# Python packaging and distribution
+dist/
+build/
+*.egg-info/
+.eggs/
+eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+share/python-wheels/
+
+# =========================
+# FastAPI & Logs
+# =========================
+*.log
+# If using SQLite for local testing later
+*.sqlite3
+*.db
+
+# =========================
+# IDEs & OS Files
+# =========================
+# VS Code
+.vscode/
+*.code-workspace
+
+# JetBrains / PyCharm
+.idea/
+
+# Mac / Windows system files
+.DS_Store
+Thumbs.db
+
+__init__.py
