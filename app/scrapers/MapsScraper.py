@@ -3,7 +3,7 @@ import re
 import csv
 import os
 from pathlib import Path
-from database.convex import save_businesses
+from app.database.convex import save_businesses
 
 from pyvirtualdisplay import Display
 import undetected_chromedriver as uc
