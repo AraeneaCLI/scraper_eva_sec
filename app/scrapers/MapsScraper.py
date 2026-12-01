@@ -30,13 +30,13 @@ from app.controller.selectors.maps import (
 load_dotenv()  # Load environment variables from .env file
 REVIEW_THRESHOLD = 0
 
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY")
+# SUPABASE_URL = os.getenv("SUPABASE_URL")
+# SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 
-if not SUPABASE_URL or not SUPABASE_KEY:
-    raise ValueError("Missing SUPABASE_URL or SUPABASE_KEY in environment variables. Make sure your .env file is set up.")
+# if not SUPABASE_URL or not SUPABASE_KEY:
+#     raise ValueError("Missing SUPABASE_URL or SUPABASE_KEY in environment variables. Make sure your .env file is set up.")
 
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+# supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent 
 OUTPUT_DIR = BASE_DIR / "data" / "output"
