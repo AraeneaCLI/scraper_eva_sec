@@ -13,8 +13,6 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.common.exceptions import StaleElementReferenceException, TimeoutException
 from dotenv import load_dotenv
 
-from supabase import create_client, Client
-
 # Assuming these are correctly defined in your selectors file
 from app.controller.selectors.maps import (
     SEARCH_BOX_SELECTOR,
@@ -356,7 +354,8 @@ def mapsscraper_main(queries):
                         
                         # Ensure source_url is present for Convex upsert deduplication
                         details.setdefault("source_url", row["url"])
-                        query_businesses.append(details)
+                        clean_details = {k: v for k, v in details.items() if v is not None}
+                        query_businesses.append(clean_details)
                         
                         # Add to our tracker so we don't scrape this exact same URL if another query finds it
                         processed_urls.add(row['url'])
