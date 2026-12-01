@@ -1,82 +1,88 @@
 from app.scrapers.MapsScraper import mapsscraper_main
 from app.scrapers.justdialScraper import justdial_scraper_main
 
-city = "Mumbai"
+city = "Thane"
 
 core_services = [
-    "property broker",
-    "real estate agent",
-    "property dealer",
-    "real estate consultant",
-    "estate agency",
-    "property consultant"
+    "waterproofing contractor",
+    "waterproofing services",
+    "waterproofing company",
+    "waterproofing solutions",
+    "building waterproofing",
+    "waterproofing chemical dealer"
 ]
 
-andheri_localities = [
-    "Andheri",
-    "Andheri West",
-    "Andheri East",
-    "Lokhandwala Andheri",
-    "Versova Andheri",
-    "Oshiwara Andheri",
-    "Four Bungalows Andheri",
-    "Seven Bungalows Andheri",
-    "DN Nagar Andheri",
-    "Azad Nagar Andheri",
-    "Veera Desai Road Andheri",
-    "Marol Andheri",
-    "Chakala Andheri",
-    "JB Nagar Andheri",
-    "MIDC Andheri",
-    "Sakinaka Andheri",
-    "SEEPZ Andheri",
-    "Mahakali Caves Road Andheri",
-    "Sahar Road Andheri"
+thane_localities = [
+    "Thane West",
+    "Thane East",
+    "Ghodbunder Road",
+    "Hiranandani Estate",
+    "Majiwada",
+    "Kasarvadavali",
+    "Kolshet Road",
+    "Vartak Nagar",
+    "Wagle Estate",
+    "Kapurbawdi",
+    "Manpada",
+    "Balkum",
+    "Pokhran Road",
+    "Naupada",
+    "Pachpakhadi",
+    "Kopri",
+    "Brahmand",
+    "Patlipada",
+    "Louis Wadi",
+    "Kalwa"
 ]
 
 segment_modifiers = [
-    "residential",
-    "commercial",
-    "rental",
-    "flat",
-    "office space",
-    "luxury",
-    "RERA registered"
+    "terrace",
+    "roof",
+    "bathroom",
+    "wall leakage",
+    "basement",
+    "water tank",
+    "industrial",
+    "epoxy grouting",
+    "dampness"
 ]
 
 # Construct the broad query list
 queries = []
 
-# A. Core Services x Main Andheri Zones
+# A. Core Services x Main Thane Zones
 for service in core_services:
-    for area in ["Andheri", "Andheri West", "Andheri East"]:
-        queries.append(f"{service} {area} {city}")
+    for area in ["", "Thane West", "Thane East"]:
+        query = f"{service} {area} {city}".replace("  ", " ").strip()
+        queries.append(query)
 
 # B. Micro-locality Coverage (using the top 2 highest-volume terms)
-for area in andheri_localities:
-    queries.append(f"real estate agent {area} {city}")
-    queries.append(f"property broker {area} {city}")
+for area in thane_localities:
+    queries.append(f"waterproofing contractor {area} {city}")
+    queries.append(f"waterproofing services {area} {city}")
 
-# C. Segment / Specialty Queries (Commercial, Rental, Residential, etc.)
+# C. Segment / Specialty Queries (Terrace, Bathroom, Industrial, etc.)
 for mod in segment_modifiers:
-    queries.append(f"{mod} property broker Andheri {city}")
-    queries.append(f"{mod} real estate agent Andheri West {city}")
-    queries.append(f"{mod} real estate agent Andheri East {city}")
+    queries.append(f"{mod} waterproofing {city}")
+    queries.append(f"{mod} waterproofing Thane West")
+    queries.append(f"{mod} waterproofing Thane East")
 
 # D. High-Intent Queries
 high_intent_queries = [
-    f"top real estate agents in Andheri {city}",
-    f"best property brokers in Andheri West {city}",
-    f"best property brokers in Andheri East {city}",
-    f"commercial property dealers Andheri East {city}",
-    f"flat on rent broker Andheri {city}"
+    f"top waterproofing contractors in {city}",
+    f"best waterproofing services in Thane West",
+    f"best waterproofing services in Thane East",
+    f"terrace leakage repair {city}",
+    f"wall seepage treatment {city}",
+    f"Dr Fixit waterproofing contractor {city}",
+    f"industrial waterproofing contractor Wagle Estate {city}"
 ]
 queries.extend(high_intent_queries)
 
 # Deduplicate while preserving a clean list
 queries = list(set(queries))
 
-print(f"Generated {len(queries)} unique search queries for Property Brokers in Andheri, {city}.")
+print(f"Generated {len(queries)} unique search queries for Waterproofing Businesses in {city}.")
 
 print("Entering Google Maps Scraper...")
 response = mapsscraper_main(queries)

@@ -3,6 +3,7 @@ import re
 import csv
 import os
 from pathlib import Path
+from database.convex import save_businesses
 
 from pyvirtualdisplay import Display
 import undetected_chromedriver as uc
@@ -333,8 +334,12 @@ def mapsscraper_main(queries):
             print(f"[VERBOSE] Businesses passing review threshold and new to DB: {len(filtered_rows)}")
 
             # --- PHASE 2: Scrape details and insert immediately for this specific query ---
+           # At the top of MapsScraper.py:
+# from app.db.convex import save_businesses  (adjust path to your convex.py)
+
             if filtered_rows:
                 print(f"\n[VERBOSE] Starting Detailed Scraping and Saving for '{query_str}'...")
+                query_businesses = []
                 
                 for index, row in enumerate(filtered_rows, start=1):
                     print(f"\n[VERBOSE] --- Processing Business {index} of {len(filtered_rows)} for current query: {row['name']} ---")
@@ -349,12 +354,23 @@ def mapsscraper_main(queries):
                         except Exception as csv_err:
                             print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                         
-                        insert_to_supabase(details, table_name="businesses")
+                        # Ensure source_url is present for Convex upsert deduplication
+                        details.setdefault("source_url", row["url"])
+                        query_businesses.append(details)
                         
                         # Add to our tracker so we don't scrape this exact same URL if another query finds it
                         processed_urls.add(row['url'])
                     else:
                         print(f"⚠️ [VERBOSE] Scrape Error skipped DB/CSV for {row['name']}: {details['error']}")
+                
+                # Batch save all scraped businesses for this query to Convex
+                if query_businesses:
+                    print(f"\n[VERBOSE] Saving {len(query_businesses)} businesses for '{query_str}' to Convex...")
+                    try:
+                        res = save_businesses(query_businesses)
+                        print(f"✅ [VERBOSE] Convex Saved for '{query_str}': {res}")
+                    except Exception as db_err:
+                        print(f"❌ [VERBOSE] CONVEX WRITE ERROR for '{query_str}': {db_err}")
             else:
                 print(f"[VERBOSE] No businesses to process for '{query_str}'. Moving to next query.")
 
