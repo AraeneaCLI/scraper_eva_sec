@@ -67,6 +67,8 @@ share/python-wheels/
 # JetBrains / PyCharm
 .idea/
 
+node_modules/
+
 # Mac / Windows system files
 .DS_Store
 Thumbs.db

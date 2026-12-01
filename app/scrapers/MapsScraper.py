@@ -3,7 +3,8 @@ import re
 import csv
 import os
 from pathlib import Path
-from app.database.supabase import save_businesses  # Ensure this works
+from app.database.convex import save_businesses 
+from convex import ConvexClient
 
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -42,6 +43,8 @@ POSSIBLE_CATEGORIES = [
     # "metal supplier",
     "manufacturer"
 ]
+
+client = ConvexClient(os.environ["CONVEX_URL"])
 
 def init_driver():
     """Initializes and returns the Selenium WebDriver and Wait objects."""
@@ -282,7 +285,7 @@ def mapsscraper_main(queries):
                         print(f"❌ [VERBOSE] CSV WRITE ERROR: {csv_err}")
                     
                     # 2. Try saving to DB
-                    print(f"[VERBOSE] Attempting to save to Supabase Database...")
+                    print(f"[VERBOSE] Attempting to save to Convex Database...")
                     try:
                         save_businesses([details])
                         print(f"✅ [VERBOSE] DB Save SUCCESS for {details['name']}")
