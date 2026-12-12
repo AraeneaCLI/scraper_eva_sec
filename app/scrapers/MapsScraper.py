@@ -56,7 +56,7 @@ POSSIBLE_CATEGORIES = [
 
 def init_driver():
     """Initializes and returns the Selenium WebDriver using undetected-chromedriver for Linux VM."""
-    options = uc.ChromeOptions()
+    driver = uc.Chrome(options=options, version_main=158)
     
     # Do NOT use headless mode. The virtual display handles hiding the browser.
     options.add_argument("--disable-gpu")
